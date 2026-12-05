@@ -497,7 +497,7 @@ Security controls are designed to support enterprise deployment. The demo includ
 
 ## Verification summary
 
-The latest verification is recorded in `docs/verification.md`. In this launch pass, backend tests, lint, and typing checks passed locally. The frontend lockfile was cleaned to remove environment-specific internal registry URLs, but `npm ci` could not be completed in this environment because package extraction stalled after switching to public npm tarballs, so frontend lint, typecheck, build, and browser tests are not claimed as passed in this verification run. Docker was not available here.
+The latest verification is recorded in `docs/verification.md`. The December 6, 2026 rerun passed 19 backend tests, Ruff, mypy, compileall, and the real governed runtime evidence. The frontend lockfile was cleaned to remove environment-specific internal registry URLs, but `npm ci` could not be completed in this environment because package extraction stalled after switching to public npm tarballs, so frontend lint, typecheck, build, and browser tests are not claimed as passed in this verification run. Docker was not available here.
 
 ## Honest limitations
 

@@ -6,7 +6,7 @@ Executed in the current build environment.
 
 | Check | Result |
 |---|---|
-| Backend unit/integration tests | `C:\Users\EliteBook\AppData\Local\Programs\Python\Python312\python.exe -m pytest -q` passed: **17 passed** |
+| Backend unit/integration tests | `C:\Users\EliteBook\AppData\Local\Programs\Python\Python312\python.exe -m pytest -q` passed: **19 passed** |
 | Backend lint | `C:\Users\EliteBook\AppData\Local\Programs\Python\Python312\python.exe -m ruff check .` passed |
 | Backend typing | `C:\Users\EliteBook\AppData\Local\Programs\Python\Python312\python.exe -m mypy app` passed |
 | Fresh Alembic migration | Not rerun in this launch pass |
@@ -18,6 +18,8 @@ Executed in the current build environment.
 | Browser tests | Not run in this launch pass because `npm ci` did not complete |
 | Screenshot generation | Existing real screenshot set preserved and organized under `assets/screenshots`; one screenshot was visually spot-checked against the local repository asset set. |
 | Docker Compose | Not verified because Docker is not available in this environment. |
+
+The current bounded rerun also passed `python -m ruff check .`, `python -m compileall -q app`, and regenerated the real governed runtime evidence under `docs/animation/runtime-evidence/`. The frontend dependency install remained incomplete after a silent bounded `npm ci` attempt; no frontend build or browser result is claimed.
 
 ## Launch-pass fixes applied during verification
 

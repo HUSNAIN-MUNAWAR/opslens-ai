@@ -107,9 +107,6 @@ def _fallback_validate(sql: str, *, require_tenant_scope: bool, max_rows: int) -
         reasons.append("Tenant scope bind parameter is required for governed execution.")
     if require_tenant_scope and tables:
         aliases = _fallback_table_aliases(source)
-        scoped_names = {alias for _, alias in aliases} | set(tables)
-        if len(tables) == 1 and re.search(r"\borganization_id\b", lower):
-            scoped_names = set()
         for table, alias in aliases:
             if not re.search(rf"\b{re.escape(alias)}\s*\.\s*organization_id\b", lower) and not re.search(rf"\b{re.escape(table)}\s*\.\s*organization_id\b", lower):
                 reasons.append(f"Tenant predicate is missing for relation alias {alias} ({table}).")

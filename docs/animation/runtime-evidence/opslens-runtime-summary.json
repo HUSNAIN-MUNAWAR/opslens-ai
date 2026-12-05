@@ -738,7 +738,7 @@
       "requires_followup": false,
       "row_limit": 24
     },
-    "sql": "SELECT p.sku, p.name, b.name AS branch, i.available_units, p.reorder_point FROM inventory_records i JOIN products p ON p.id = i.product_id JOIN branches b ON b.id = i.branch_id WHERE i.organization_id = :organization_id AND i.available_units <= p.reorder_point ORDER BY i.available_units ASC LIMIT 24",
+    "sql": "SELECT p.sku, p.name, b.name AS branch, i.available_units, p.reorder_point FROM inventory_records i JOIN products p ON p.id = i.product_id JOIN branches b ON b.id = i.branch_id WHERE i.organization_id = :organization_id AND p.organization_id = :organization_id AND b.organization_id = :organization_id AND i.available_units <= p.reorder_point ORDER BY i.available_units ASC LIMIT 24",
     "status": "completed",
     "trace": [
       {
