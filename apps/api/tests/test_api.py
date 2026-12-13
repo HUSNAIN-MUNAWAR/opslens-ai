@@ -9,6 +9,8 @@ os.environ["JWT_SECRET"] = "phase2-test-secret"
 
 import pytest
 from fastapi.testclient import TestClient
+from app.database import SessionLocal
+from app.models import ForecastRun
 from app.main import app
 
 
@@ -38,18 +40,43 @@ def test_demo_login_workspace_and_overview(client):
     assert overview.json()["data_quality_notices"]
 
 
+def test_forecast_metric_slug_changes_source_and_persists_run(client):
+    headers = login(client)
+    revenue = client.get("/api/v1/forecasts?metric_slug=revenue", headers=headers)
+    stockout = client.get("/api/v1/forecasts?metric_slug=stockout_risk", headers=headers)
+    unsupported = client.get("/api/v1/forecasts?metric_slug=unknown", headers=headers)
+    assert revenue.status_code == stockout.status_code == 200
+    assert unsupported.status_code == 422
+    assert revenue.json()["metric_slug"] == "revenue"
+    assert stockout.json()["metric_slug"] == "stockout_risk"
+    assert revenue.json()["forecast_run_id"] != stockout.json()["forecast_run_id"]
+    with SessionLocal() as session:
+        runs = (
+            session.query(ForecastRun)
+            .filter(
+                ForecastRun.id.in_([revenue.json()["forecast_run_id"], stockout.json()["forecast_run_id"]])
+            )
+            .all()
+        )
+        assert {run.metric_slug for run in runs} == {"revenue", "stockout_risk"}
+
+
 def test_workspace_switch_and_tenant_isolation(client):
     admin = login(client)
     workspaces = client.get("/api/v1/workspaces", headers=admin).json()
     crescent = next(w for w in workspaces if w["slug"] == "crescent")
-    switched = client.post("/api/v1/workspaces/switch", json={"organization_id": crescent["id"]}, headers=admin)
+    switched = client.post(
+        "/api/v1/workspaces/switch", json={"organization_id": crescent["id"]}, headers=admin
+    )
     assert switched.status_code == 200
     crescent_headers = {"Authorization": f"Bearer {switched.json()['access_token']}"}
     sources = client.get("/api/v1/governance/data-sources", headers=crescent_headers)
     assert sources.status_code == 200
     assert all("Inventory" not in item["name"] or item["freshness_hours"] < 2 for item in sources.json())
     finance = login(client, "finance@opslens.demo")
-    denied = client.post("/api/v1/workspaces/switch", json={"organization_id": crescent["id"]}, headers=finance)
+    denied = client.post(
+        "/api/v1/workspaces/switch", json={"organization_id": crescent["id"]}, headers=finance
+    )
     assert denied.status_code == 403
 
 
@@ -59,7 +86,10 @@ def test_governed_ai_question_and_unsafe_sql(client):
     assert convo.status_code == 200
     execution = client.post(
         f"/api/v1/ai/conversations/{convo.json()['id']}/questions",
-        json={"question": "Which products are likely to stock out within 14 days?", "mode": "Investigation Mode"},
+        json={
+            "question": "Which products are likely to stock out within 14 days?",
+            "mode": "Investigation Mode",
+        },
         headers=headers,
     )
     assert execution.status_code == 200, execution.text
@@ -81,16 +111,32 @@ def test_quality_scenario_report_and_import_contracts(client):
     quality = client.get("/api/v1/data-quality/overview", headers=headers)
     assert quality.status_code == 200
     assert quality.json()["active_issue_count"] >= 1
-    scenario = client.post("/api/v1/scenarios", json={"name": "Transfer test", "adjustments": [{"type": "transfer_inventory", "value": 40}]}, headers=headers)
+    scenario = client.post(
+        "/api/v1/scenarios",
+        json={"name": "Transfer test", "adjustments": [{"type": "transfer_inventory", "value": 40}]},
+        headers=headers,
+    )
     assert scenario.status_code == 200
     approval = client.post(f"/api/v1/scenarios/{scenario.json()['id']}/request-approval", headers=headers)
     assert approval.status_code == 200
-    report = client.post("/api/v1/reports", json={"name": "Verification brief", "report_type": "Executive Operations Brief"}, headers=headers)
+    report = client.post(
+        "/api/v1/reports",
+        json={"name": "Verification brief", "report_type": "Executive Operations Brief"},
+        headers=headers,
+    )
     assert report.status_code == 200
     exported = client.get(f"/api/v1/reports/{report.json()['id']}/export.csv", headers=headers)
     assert exported.status_code == 200
     assert exported.headers["content-type"].startswith("text/csv")
-    preview = client.post("/api/v1/ingestion/preview", json={"import_type": "products", "file_name": "bad.csv", "rows": [{"sku": "A-1", "name": "Missing price"}]}, headers=headers)
+    preview = client.post(
+        "/api/v1/ingestion/preview",
+        json={
+            "import_type": "products",
+            "file_name": "bad.csv",
+            "rows": [{"sku": "A-1", "name": "Missing price"}],
+        },
+        headers=headers,
+    )
     assert preview.status_code == 200
     assert preview.json()["status"] == "validation_failed"
 
@@ -126,14 +172,18 @@ def test_role_permissions_alert_and_quality_lifecycle(client):
     alert_list = client.get("/api/v1/alerts", headers=admin_headers)
     assert alert_list.status_code == 200 and alert_list.json()["alerts"]
     alert_id = alert_list.json()["alerts"][0]["id"]
-    acknowledged = client.patch(f"/api/v1/alerts/{alert_id}", json={"status": "acknowledged"}, headers=admin_headers)
+    acknowledged = client.patch(
+        f"/api/v1/alerts/{alert_id}", json={"status": "acknowledged"}, headers=admin_headers
+    )
     assert acknowledged.status_code == 200
     linked = client.post(f"/api/v1/alerts/{alert_id}/investigations", headers=admin_headers)
     assert linked.status_code == 200 and linked.json()["status"] == "triaged"
 
     quality = client.get("/api/v1/data-quality/overview", headers=admin_headers).json()
     issue_id = quality["issues"][0]["id"]
-    updated = client.patch(f"/api/v1/data-quality/issues/{issue_id}", json={"status": "acknowledged"}, headers=admin_headers)
+    updated = client.patch(
+        f"/api/v1/data-quality/issues/{issue_id}", json={"status": "acknowledged"}, headers=admin_headers
+    )
     assert updated.status_code == 200
     quality_inv = client.post(f"/api/v1/data-quality/issues/{issue_id}/investigations", headers=admin_headers)
     assert quality_inv.status_code == 200
@@ -143,21 +193,36 @@ def test_schedule_csv_upload_and_branch_role_scope(client):
     admin_headers = login(client, "admin@opslens.demo")
     scheduled = client.post(
         "/api/v1/reports/schedules",
-        json={"name": "Daily stockout brief", "report_type": "Inventory Risk Report", "cadence": "daily", "delivery_channel": "in_app"},
+        json={
+            "name": "Daily stockout brief",
+            "report_type": "Inventory Risk Report",
+            "cadence": "daily",
+            "delivery_channel": "in_app",
+        },
         headers=admin_headers,
     )
     assert scheduled.status_code == 200, scheduled.text
-    run_now = client.post(f"/api/v1/reports/schedules/{scheduled.json()['id']}/run-now", headers=admin_headers)
+    run_now = client.post(
+        f"/api/v1/reports/schedules/{scheduled.json()['id']}/run-now", headers=admin_headers
+    )
     assert run_now.status_code == 200
 
     uploaded = client.post(
         "/api/v1/ingestion/csv?import_type=products",
-        files={"file": ("products.csv", "sku,name,unit_cost,list_price\nSKU-1,Good product,100,150\n", "text/csv")},
+        files={
+            "file": (
+                "products.csv",
+                "sku,name,unit_cost,list_price\nSKU-1,Good product,100,150\n",
+                "text/csv",
+            )
+        },
         headers=admin_headers,
     )
     assert uploaded.status_code == 200, uploaded.text
     assert uploaded.json()["status"] == "ready"
-    committed = client.post(f"/api/v1/ingestion/{uploaded.json()['import_job_id']}/commit", headers=admin_headers)
+    committed = client.post(
+        f"/api/v1/ingestion/{uploaded.json()['import_job_id']}/commit", headers=admin_headers
+    )
     assert committed.status_code == 200
 
     branch_headers = login(client, "branch.manager@opslens.demo")
@@ -185,7 +250,9 @@ def test_multistep_scenario_approval_policy(client):
         headers=ops_headers,
     )
     assert scenario.status_code == 200, scenario.text
-    requested = client.post(f"/api/v1/scenarios/{scenario.json()['id']}/request-approval", headers=ops_headers)
+    requested = client.post(
+        f"/api/v1/scenarios/{scenario.json()['id']}/request-approval", headers=ops_headers
+    )
     assert requested.status_code == 200, requested.text
     assert requested.json()["steps"] == ["Operations Manager", "Organization Admin"]
     first_step = client.post(
