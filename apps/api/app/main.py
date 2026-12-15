@@ -185,7 +185,7 @@ def health() -> dict[str, Any]:
 @app.post("/api/v1/auth/login", response_model=TokenPair, tags=["Authentication"])
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     user = db.scalar(select(User).where(User.email == payload.email))
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(401, "Invalid demo credentials")
     role = current_role(user, db)
     _audit(

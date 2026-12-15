@@ -123,6 +123,9 @@ def active_organization(
     if not credentials:
         raise HTTPException(status_code=401, detail="Authentication required")
     payload = parse_token(credentials.credentials, expected_kind="access")
+    user = db.get(User, payload["sub"])
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="User unavailable")
     requested = int(x_workspace_id) if x_workspace_id and x_workspace_id.isdigit() else int(payload["org_id"])
     member = db.scalar(
         select(OrganizationMembership).where(

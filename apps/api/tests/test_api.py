@@ -10,7 +10,7 @@ os.environ["JWT_SECRET"] = "phase2-test-secret"
 import pytest
 from fastapi.testclient import TestClient
 from app.database import SessionLocal
-from app.models import ForecastRun
+from app.models import ForecastRun, User
 from app.main import app
 
 
@@ -64,6 +64,33 @@ def test_access_and_refresh_tokens_are_not_interchangeable(client):
         ).status_code
         == 200
     )
+
+
+def test_inactive_users_cannot_login_or_use_existing_access_tokens(client):
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@opslens.demo", "password": "DemoPass123!"},
+    )
+    assert response.status_code == 200
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    with SessionLocal() as session:
+        user = session.query(User).filter(User.email == "admin@opslens.demo").one()
+        user.is_active = False
+        session.commit()
+    try:
+        assert (
+            client.post(
+                "/api/v1/auth/login",
+                json={"email": "admin@opslens.demo", "password": "DemoPass123!"},
+            ).status_code
+            == 401
+        )
+        assert client.get("/api/v1/forecasts", headers=headers).status_code == 401
+    finally:
+        with SessionLocal() as session:
+            user = session.query(User).filter(User.email == "admin@opslens.demo").one()
+            user.is_active = True
+            session.commit()
 
 
 def test_forecast_metric_slug_changes_source_and_persists_run(client):
