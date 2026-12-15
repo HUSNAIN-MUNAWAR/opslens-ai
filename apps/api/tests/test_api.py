@@ -40,6 +40,32 @@ def test_demo_login_workspace_and_overview(client):
     assert overview.json()["data_quality_notices"]
 
 
+def test_access_and_refresh_tokens_are_not_interchangeable(client):
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@opslens.demo", "password": "DemoPass123!"},
+    )
+    assert response.status_code == 200
+    tokens = response.json()
+    access_headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    refresh_headers = {"Authorization": f"Bearer {tokens['refresh_token']}"}
+
+    assert client.get("/api/v1/auth/me", headers=access_headers).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=refresh_headers).status_code == 401
+    assert client.get("/api/v1/dashboard/alerts", headers=refresh_headers).status_code == 401
+    assert client.post("/api/v1/auth/refresh", headers=access_headers).status_code == 401
+
+    refreshed = client.post("/api/v1/auth/refresh", headers=refresh_headers)
+    assert refreshed.status_code == 200
+    assert (
+        client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {refreshed.json()['access_token']}"},
+        ).status_code
+        == 200
+    )
+
+
 def test_forecast_metric_slug_changes_source_and_persists_run(client):
     headers = login(client)
     revenue = client.get("/api/v1/forecasts?metric_slug=revenue", headers=headers)

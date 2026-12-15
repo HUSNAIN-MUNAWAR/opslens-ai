@@ -1,6 +1,6 @@
 # Authentication and Authorization
 
-The demo supports login, refresh, logout, current-user lookup, and workspace listing/switching. Tokens carry identity and active organization context; each request resolves membership before reading organization-owned data.
+The demo supports login, refresh, logout, current-user lookup, and workspace listing/switching. Access and refresh tokens are purpose-bound: access tokens authorize API routes, while refresh tokens are accepted only by `/api/v1/auth/refresh`. Tokens carry identity and active organization context; each request resolves membership before reading organization-owned data.
 
 ## Roles
 

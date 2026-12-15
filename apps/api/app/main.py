@@ -25,6 +25,7 @@ from app.schemas import *
 from app.security import (
     active_organization,
     current_role,
+    current_refresh_user,
     current_user,
     issue_api_key_value,
     issue_token,
@@ -201,7 +202,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     access = issue_token(user)
     return {
         "access_token": access,
-        "refresh_token": issue_token(user, minutes=60 * 24 * 7),
+        "refresh_token": issue_token(user, minutes=60 * 24 * 7, token_kind="refresh"),
         "user": {
             "id": user.id,
             "email": user.email,
@@ -213,7 +214,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 
 @app.post("/api/v1/auth/refresh", tags=["Authentication"])
-def refresh(user: User = Depends(current_user)) -> dict[str, str]:
+def refresh(user: User = Depends(current_refresh_user)) -> dict[str, str]:
     return {"access_token": issue_token(user)}
 
 

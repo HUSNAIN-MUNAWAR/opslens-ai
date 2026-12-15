@@ -46,29 +46,44 @@ def _sign(payload: str) -> str:
     return hmac.new(settings.jwt_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 
-def issue_token(user: User, *, organization_id: int | None = None, minutes: int = 60) -> str:
+def issue_token(
+    user: User,
+    *,
+    organization_id: int | None = None,
+    minutes: int = 60,
+    token_kind: str = "access",
+) -> str:
+    if token_kind not in {"access", "refresh"}:
+        raise ValueError("Unsupported token kind")
     body = {
         "sub": user.id,
         "email": user.email,
         "role_id": user.role_id,
         "org_id": organization_id or user.organization_id,
+        "token_kind": token_kind,
         "exp": int((datetime.now(timezone.utc) + timedelta(minutes=minutes)).timestamp()),
     }
     raw = base64.urlsafe_b64encode(json.dumps(body, separators=(",", ":")).encode()).decode().rstrip("=")
     return f"{raw}.{_sign(raw)}"
 
 
-def parse_token(token: str) -> dict:
+def parse_token(token: str, *, expected_kind: str | None = None) -> dict:
     try:
         raw, sig = token.split(".")
         if not hmac.compare_digest(sig, _sign(raw)):
             raise ValueError("signature")
         payload = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        if payload.get("token_kind") not in {"access", "refresh"}:
+            raise ValueError("token kind")
+        if expected_kind and payload["token_kind"] != expected_kind:
+            raise ValueError("unexpected token kind")
         if payload["exp"] < int(datetime.now(timezone.utc).timestamp()):
             raise ValueError("expired")
         return payload
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from exc
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token"
+        ) from exc
 
 
 def current_user(
@@ -77,11 +92,25 @@ def current_user(
 ) -> User:
     if not credentials:
         raise HTTPException(status_code=401, detail="Authentication required")
-    payload = parse_token(credentials.credentials)
+    payload = parse_token(credentials.credentials, expected_kind="access")
     user = db.get(User, payload["sub"])
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="User unavailable")
     # Preserve the token-bound workspace for membership-aware role resolution.
+    setattr(user, "_active_organization_id", int(payload["org_id"]))
+    return user
+
+
+def current_refresh_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if not credentials:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    payload = parse_token(credentials.credentials, expected_kind="refresh")
+    user = db.get(User, payload["sub"])
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="User unavailable")
     setattr(user, "_active_organization_id", int(payload["org_id"]))
     return user
 
@@ -93,7 +122,7 @@ def active_organization(
 ) -> Organization:
     if not credentials:
         raise HTTPException(status_code=401, detail="Authentication required")
-    payload = parse_token(credentials.credentials)
+    payload = parse_token(credentials.credentials, expected_kind="access")
     requested = int(x_workspace_id) if x_workspace_id and x_workspace_id.isdigit() else int(payload["org_id"])
     member = db.scalar(
         select(OrganizationMembership).where(
@@ -113,12 +142,19 @@ def active_organization(
 
 def current_role(user: User, db: Session, organization_id: int | None = None) -> Role:
     """Resolve a user role from the active organization membership, not a global user field."""
-    org_id = organization_id or _active_organization_id.get() or getattr(user, "_active_organization_id", None) or user.organization_id
-    membership = db.scalar(select(OrganizationMembership).where(
-        OrganizationMembership.user_id == user.id,
-        OrganizationMembership.organization_id == org_id,
-        OrganizationMembership.status == "active",
-    ))
+    org_id = (
+        organization_id
+        or _active_organization_id.get()
+        or getattr(user, "_active_organization_id", None)
+        or user.organization_id
+    )
+    membership = db.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.user_id == user.id,
+            OrganizationMembership.organization_id == org_id,
+            OrganizationMembership.status == "active",
+        )
+    )
     role = db.get(Role, membership.role_id) if membership else None
     if not role:
         raise HTTPException(status_code=403, detail="Role is unavailable for this workspace")
@@ -170,7 +206,7 @@ def api_key_principal(
 ) -> ApiKeyPrincipal:
     if not x_api_key or not x_api_key.startswith("ops_live_") or "." not in x_api_key:
         raise HTTPException(status_code=401, detail="Programmatic API key required")
-    raw_id, provided = x_api_key[len("ops_live_"):].split(".", 1)
+    raw_id, provided = x_api_key[len("ops_live_") :].split(".", 1)
     if not raw_id.isdigit():
         raise HTTPException(status_code=401, detail="Invalid programmatic API key")
     key = db.get(ApiKey, int(raw_id))
@@ -191,4 +227,5 @@ def require_api_key_scope(scope: str):
         if "*" not in principal.scopes and scope not in principal.scopes:
             raise HTTPException(status_code=403, detail=f"API key missing scope: {scope}")
         return principal
+
     return dependency
